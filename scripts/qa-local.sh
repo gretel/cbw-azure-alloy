@@ -220,11 +220,10 @@ check "the boot assert proves the exporter pin" grep -q 'prometheus-flask-export
 
 group "Docs agree with the code"
 
-check "spec and plan use only azad and datenkrake" bash -c '! rg -qiE "\blab\b|azmon" docs/superpowers/'
-check "the plan's spec path exists" bash -c \
-  'test -f "$(rg -o "docs/superpowers/specs/[a-z0-9-]+\.md" docs/superpowers/plans/*.md | head -1)"'
-check "spec carries the tracing and Flask acceptance sections" bash -c \
-  'rg -q "Acceptance: tracing" docs/superpowers/specs/ && rg -q "Acceptance: Flask and the exporter" docs/superpowers/specs/'
+check "the plan uses only azad and datenkrake" bash -c '! rg -qiE "\blab\b|azmon" docs/azad.md'
+check "the plan carries every step and the pin it must match" bash -c \
+  'rg -q "^## 9. Teardown" docs/azad.md && rg -q "trace_ok" docs/azad.md && rg -q "prometheus-flask-exporter==0.23.2" docs/azad.md'
+check "the plan states the roles it cannot grant itself" bash -c 'rg -q "Grafana Admin" docs/azad.md'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -gt 0 ]; then
