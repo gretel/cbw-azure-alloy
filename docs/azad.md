@@ -12,12 +12,26 @@ Run the steps in order. Every `pass:` line is the output that means the step wor
 ## Prerequisites
 
 - `az` 2.90+ with the `amg` extension, `tofu` 1.13+, `ssh`, `curl`, `rg`, `ruby`.
-- **Two roles.** Data sources need **Grafana Admin** on the instance; the Viewer
-  grant needs **Owner** or **User Access Administrator**. As of 2026-12-10 Tom has
-  Contributor + Grafana Editor, so ask the instance owner for
-  `az role assignment create --role 'Grafana Admin' --assignee <you> --scope <amg-id>`,
-  or have them run step 5.
 - An SSH key, and `ssh-add -l` listing it (Bitwarden's agent holds `github_sign`).
+
+**Who can run step 5.** Azure role names lie here, so this was measured on 2026-12-10, not assumed:
+
+| Fact | Evidence |
+|---|---|
+| Tom is Contributor on the subscription and Grafana Editor on the instance | `az role assignment list --all --include-groups` → two rows, no Owner, no User Access Administrator |
+| Contributor cannot assign roles | permissions API at subscription **and** instance scope lists no `Microsoft.Authorization/roleAssignments/write` |
+| Editor cannot create data sources | `az grafana data-source create …` → `403 … Permissions needed: datasources:create` |
+| Editor **can** create and delete dashboards | probe dashboard created and deleted cleanly |
+| Self-elevation is not available | PIM eligibility API → `AadPremiumLicenseRequired`: the tenant has no Entra ID P2 or Governance |
+
+So three of the four Grafana objects — both data sources and the Viewer assignment — need **Grafana Admin** on the instance plus **Owner** or **User Access Administrator**, which only the instance owner holds. The dashboard is Tom's to manage. That is a circular restriction, not an oversight: you cannot grant yourself the role that lets you grant roles.
+
+Either ask the owner to run step 5 once, or ask for the two roles:
+
+```bash
+az role assignment create --role 'Grafana Admin' --assignee <you> --scope <amg-resource-id>
+az role assignment create --role 'User Access Administrator' --assignee <you> --scope <amg-resource-id>
+```
 
 ```bash
 export TF_VAR_subscription_id=<subscription-id>
@@ -93,6 +107,9 @@ excluded with `do_not_track()`.
 
 ## 5. Wire the shared Grafana instance
 
+Needs the two roles from Prerequisites. Without them the first command exits with the
+403 and the remedy, before writing anything.
+
 ```bash
 scripts/bootstrap-amg.sh apply
 scripts/bootstrap-amg.sh apply          # must be identical: four lines, no duplicates
@@ -103,6 +120,15 @@ az grafana data-source list -n grafana-team-strassow -g rg-team-shared -o table
 `datenkrake-prom` as `isDefault: false` beside the built-in `Azure Monitor`. In the
 portal both data sources must report a working **Save & test**; a data source can be
 written with credentials Grafana only rejects at query time.
+
+While waiting for the owner, the dashboard alone can be iterated as Grafana Editor:
+
+```bash
+az grafana dashboard create -n grafana-team-strassow -g rg-team-shared \
+  --definition dashboard/datenkrake.json --overwrite true
+```
+
+Its panels stay empty until the data sources exist.
 
 ## 6. Pipeline, redaction and tracing
 
