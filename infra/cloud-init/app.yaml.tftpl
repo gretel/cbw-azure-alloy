@@ -1,0 +1,65 @@
+#cloud-config
+# datenkrake-app1 / datenkrake-app2: the demo API, Alloy redaction, node_exporter.
+package_update: true
+package_upgrade: false
+timezone: Europe/Berlin
+# Declared, not assumed: the minimal cloud image does not ship gpg, and the
+# apt-repo steps below run before anything else is installed.
+packages:
+  - curl
+  - gnupg
+  - ca-certificates
+
+write_files:
+  - path: /opt/datenkrake-seed/api.py
+    permissions: '0644'
+    encoding: b64
+    content: ${api_b64}
+  - path: /opt/datenkrake-seed/pip-requirements.txt
+    permissions: '0644'
+    encoding: b64
+    content: ${requirements_b64}
+  - path: /opt/datenkrake-seed/config.alloy
+    permissions: '0644'
+    encoding: b64
+    content: ${alloy_b64}
+  - path: /opt/datenkrake-seed/datenkrake-api.service
+    permissions: '0644'
+    encoding: b64
+    content: ${unit_b64}
+  - path: /usr/local/bin/datenkrake-app-assert
+    permissions: '0755'
+    encoding: b64
+    content: ${assert_b64}
+
+runcmd:
+  - |
+    set -eu
+    install -d -m 0755 /etc/apt/keyrings
+    curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/grafana.gpg
+    echo 'deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main' > /etc/apt/sources.list.d/grafana.list
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y alloy prometheus-node-exporter \
+      python3 python3-venv python3-flask python3-prometheus-client \
+      ca-certificates curl
+
+    # Flask and prometheus_client come from the distro; only the exporter is a
+    # PyPI wheel. --system-site-packages keeps the two layers apart.
+    python3 -m venv --system-site-packages /opt/datenkrake/venv
+    /opt/datenkrake/venv/bin/pip install --no-cache-dir --disable-pip-version-check \
+      -r /opt/datenkrake-seed/pip-requirements.txt
+    chown -R datenkrake:datenkrake /opt/datenkrake/venv
+
+    install -d -m 0755 /opt/datenkrake
+    install -m 0755 -o datenkrake -g datenkrake /opt/datenkrake-seed/api.py /opt/datenkrake/api.py
+    install -m 0644 /opt/datenkrake-seed/config.alloy /etc/alloy/config.alloy
+    install -m 0644 /opt/datenkrake-seed/datenkrake-api.service /etc/systemd/system/datenkrake-api.service
+
+    systemctl daemon-reload
+    systemctl enable datenkrake-api alloy prometheus-node-exporter
+    systemctl restart alloy
+    systemctl restart prometheus-node-exporter
+    systemctl restart datenkrake-api
+  - /usr/local/bin/datenkrake-app-assert
+
+final_message: "datenkrake app host ${host} ready after $UPTIME seconds"

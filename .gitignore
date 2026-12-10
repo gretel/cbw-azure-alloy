@@ -1,0 +1,22 @@
+# OpenTofu
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/*.tfplan
+infra/terraform.tfvars
+
+# Python
+__pycache__/
+*.pyc
+
+# Local scratch: QA venvs, api logs, downloaded .debs, evidence packs
+tmp/
+*.log
+
+# macOS
+.DS_Store
+
+# The superpowers specs and plans belong in this repo. The user-wide
+# ~/.gitignore_global excludes any directory named superpowers/ for the plugin
+# checkout; this project documents its own design there, so re-include it.
+!docs/superpowers/

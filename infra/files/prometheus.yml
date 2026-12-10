@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: datenkrake-apps
+    static_configs:
+      - targets: ["10.20.2.4:8080", "10.20.2.5:8080"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["10.20.2.4:9100", "10.20.2.5:9100", "10.20.1.4:9100"]
+
+  - job_name: alloy
+    static_configs:
+      - targets: ["10.20.2.4:12345", "10.20.2.5:12345"]

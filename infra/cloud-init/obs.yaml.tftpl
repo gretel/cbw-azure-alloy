@@ -1,0 +1,70 @@
+#cloud-config
+# datenkrake-obs: Loki + Prometheus behind Caddy. Everything is a distro package, so
+# there is no container runtime, no subuid map, no linger and no cgroup subtlety.
+package_update: true
+package_upgrade: false
+timezone: Europe/Berlin
+# Declared, not assumed: the minimal cloud image does not ship gpg, and the
+# apt-repo steps below run before anything else is installed.
+packages:
+  - curl
+  - gnupg
+  - ca-certificates
+
+write_files:
+  # Staged first, installed into place after apt, so dpkg's own conffiles can
+  # never overwrite ours.
+  - path: /opt/datenkrake-seed/loki.yml
+    permissions: '0644'
+    encoding: b64
+    content: ${loki_b64}
+  - path: /opt/datenkrake-seed/prometheus.yml
+    permissions: '0644'
+    encoding: b64
+    content: ${prom_b64}
+  - path: /opt/datenkrake-seed/Caddyfile
+    permissions: '0644'
+    encoding: b64
+    content: ${caddy_b64}
+  - path: /opt/datenkrake-seed/loki.override.conf
+    permissions: '0644'
+    encoding: b64
+    content: ${loki_unit_b64}
+  - path: /opt/datenkrake-seed/prometheus.override.conf
+    permissions: '0644'
+    encoding: b64
+    content: ${prom_unit_b64}
+  - path: /usr/local/bin/datenkrake-obs-assert
+    permissions: '0755'
+    encoding: b64
+    content: ${assert_b64}
+
+runcmd:
+  - |
+    set -eu
+    install -d -m 0755 /etc/apt/keyrings
+    curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/grafana.gpg
+    echo 'deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main' > /etc/apt/sources.list.d/grafana.list
+    curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/caddy.gpg
+    echo 'deb [signed-by=/etc/apt/keyrings/caddy.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main' > /etc/apt/sources.list.d/caddy.list
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y loki caddy prometheus prometheus-node-exporter
+
+    install -d -o loki -g loki /var/lib/loki
+    install -d -m 0755 /etc/systemd/system/loki.service.d
+    install -d -m 0755 /etc/systemd/system/prometheus.service.d
+    install -m 0644 /opt/datenkrake-seed/loki.yml /etc/loki/datenkrake.yml
+    install -m 0644 /opt/datenkrake-seed/prometheus.yml /etc/prometheus/datenkrake.yml
+    install -m 0644 /opt/datenkrake-seed/Caddyfile /etc/caddy/Caddyfile
+    install -m 0644 /opt/datenkrake-seed/loki.override.conf /etc/systemd/system/loki.service.d/override.conf
+    install -m 0644 /opt/datenkrake-seed/prometheus.override.conf /etc/systemd/system/prometheus.service.d/override.conf
+
+    systemctl daemon-reload
+    systemctl enable loki caddy prometheus prometheus-node-exporter
+    systemctl restart loki
+    systemctl restart prometheus
+    systemctl restart caddy
+    systemctl restart prometheus-node-exporter
+  - /usr/local/bin/datenkrake-obs-assert
+
+final_message: "datenkrake-obs ready after $UPTIME seconds"

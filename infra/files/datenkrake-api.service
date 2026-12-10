@@ -1,0 +1,19 @@
+[Unit]
+Description=datenkrake demo API (deliberately logs raw request material)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=datenkrake
+Group=datenkrake
+WorkingDirectory=/opt/datenkrake
+ExecStart=/opt/datenkrake/venv/bin/python /opt/datenkrake/api.py
+Restart=always
+RestartSec=2
+# Creates /var/log/datenkrake owned by datenkrake, mode 0755, so Alloy can read the file.
+LogsDirectory=datenkrake
+Environment=DATENKRAKE_LOG=/var/log/datenkrake/api.jsonl
+
+[Install]
+WantedBy=multi-user.target

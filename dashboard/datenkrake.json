@@ -1,0 +1,182 @@
+{
+  "uid": "datenkrake-azad",
+  "title": "azad — datenkrake (Azure observability)",
+  "tags": ["datenkrake", "az104"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "editable": true,
+  "time": { "from": "now-15m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "logs",
+      "title": "1 · Rows as stored — click the link in a row to extend the chain",
+      "gridPos": { "h": 12, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+          "expr": "{job=\"datenkrake-api\"}",
+          "queryType": "range"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "2 · Rows per backend per minute — the load balancer distributing",
+      "gridPos": { "h": 12, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+          "expr": "sum by (host) (count_over_time({job=\"datenkrake-api\"}[1m]))",
+          "legendFormat": "{{host}}",
+          "queryType": "range"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "3 · Redactions by class",
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+          "expr": "count_over_time({job=\"datenkrake-api\"} |= \"<cookie:\" [5m])",
+          "legendFormat": "cookie",
+          "queryType": "range"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+          "expr": "count_over_time({job=\"datenkrake-api\"} |= \"<jwt:\" [5m])",
+          "legendFormat": "jwt",
+          "queryType": "range"
+        },
+        {
+          "refId": "C",
+          "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+          "expr": "count_over_time({job=\"datenkrake-api\"} |= \"<email:\" [5m])",
+          "legendFormat": "email",
+          "queryType": "range"
+        },
+        {
+          "refId": "D",
+          "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+          "expr": "count_over_time({job=\"datenkrake-api\"} |= \"<card:\" [5m])",
+          "legendFormat": "card",
+          "queryType": "range"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "4 · Actions by backend (Prometheus, scraped from the API)",
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
+          "expr": "sum by (instance, method) (rate(datenkrake_actions_total[5m]))",
+          "legendFormat": "{{instance}} {{method}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "5 · OS CPU and memory by host (node_exporter on all three VMs)",
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 22 },
+      "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "max": 100, "min": 0 },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
+          "expr": "100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)",
+          "legendFormat": "cpu {{instance}}"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
+          "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
+          "legendFormat": "mem {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "6 · Backend liveness (LB health probe)",
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 22 },
+      "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
+          "expr": "up{job=\"datenkrake-apps\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "7 · Request duration p95 by backend (dur_us from the log line)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 32 },
+      "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+      "fieldConfig": { "defaults": { "unit": "µs" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "datenkrake-loki" },
+          "expr": "quantile_over_time(0.95, {job=\"datenkrake-api\"} | json | unwrap dur_us [5m]) by (host)",
+          "legendFormat": "{{host}}",
+          "queryType": "range"
+        }
+      ]
+    }
+  ]
+}
