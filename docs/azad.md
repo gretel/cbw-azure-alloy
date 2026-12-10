@@ -26,12 +26,27 @@ Run the steps in order. Every `pass:` line is the output that means the step wor
 
 So three of the four Grafana objects — both data sources and the Viewer assignment — need **Grafana Admin** on the instance plus **Owner** or **User Access Administrator**, which only the instance owner holds. The dashboard is Tom's to manage. That is a circular restriction, not an oversight: you cannot grant yourself the role that lets you grant roles.
 
-Either ask the owner to run step 5 once, or ask for the two roles:
+### What to send the instance owner
+
+Send this block unchanged. `chris_strassow.com#EXT#…` runs it as himself; nothing else is needed from him.
 
 ```bash
-az role assignment create --role 'Grafana Admin' --assignee <you> --scope <amg-resource-id>
-az role assignment create --role 'User Access Administrator' --assignee <you> --scope <amg-resource-id>
+az login --tenant f00d535f-6099-4be1-90d7-b3a4f819d83b
+az account set --subscription f1f11574-58c7-45d7-90bc-2fafbc08b5e1
+
+AMG=/subscriptions/f1f11574-58c7-45d7-90bc-2fafbc08b5e1/resourceGroups/rg-team-shared/providers/Microsoft.Dashboard/grafana/grafana-team-strassow
+
+az role assignment create --role 'Grafana Admin' \
+  --assignee tom@strassow.de --assignee-principal-type User --scope "$AMG"
+az role assignment create --role 'User Access Administrator' \
+  --assignee tom@strassow.de --assignee-principal-type User --scope "$AMG"
+
+az role assignment list --scope "$AMG" --assignee tom@strassow.de -o table   # expect two rows
 ```
+
+Both grants stop at the Grafana resource. Grafana Admin carries `actions: []` and one data action (`ActAsGrafanaAdmin`), so it confers no control-plane rights; User Access Administrator carries `Microsoft.Authorization/*` at that scope only, which is enough to create the class's Viewer assignment and nothing wider. Allow a minute for propagation; if `data-source create` still returns 403, sign out of the portal and back in.
+
+If he prefers to grant nothing, he can run step 5 himself once — he already holds both roles — but every later `apply` and the teardown `remove` would then need him again.
 
 ```bash
 export TF_VAR_subscription_id=<subscription-id>
@@ -107,8 +122,7 @@ excluded with `do_not_track()`.
 
 ## 5. Wire the shared Grafana instance
 
-Needs the two roles from Prerequisites. Without them the first command exits with the
-403 and the remedy, before writing anything.
+Needs the two roles above. Without them the first command exits with the 403 and the remedy, before writing anything.
 
 ```bash
 scripts/bootstrap-amg.sh apply

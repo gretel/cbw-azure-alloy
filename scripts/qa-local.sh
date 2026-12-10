@@ -223,7 +223,8 @@ group "Docs agree with the code"
 check "the plan uses only azad and datenkrake" bash -c '! rg -qiE "\blab\b|azmon" docs/azad.md'
 check "the plan carries every step and the pin it must match" bash -c \
   'rg -q "^## 9. Teardown" docs/azad.md && rg -q "trace_ok" docs/azad.md && rg -q "prometheus-flask-exporter==0.23.2" docs/azad.md'
-check "the plan states the roles it cannot grant itself" bash -c 'rg -q "Grafana Admin" docs/azad.md'
+check "the plan states the roles it cannot grant itself, with a command to paste" bash -c \
+  'rg -q -- "--role .Grafana Admin" docs/azad.md && rg -q -- "--role .User Access Administrator" docs/azad.md && rg -q -- "--assignee tom@strassow.de" docs/azad.md'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -gt 0 ]; then
