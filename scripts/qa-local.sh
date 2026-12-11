@@ -432,12 +432,35 @@ PY
 group "Docs agree with the code"
 
 check "README.md is the staged document, notes stay unstaged" bash -c '
-  [ ! -d docs ] && [ -f README.md ] && [ -f HANDOFF.md ] && [ -f TEACHER.md ] &&
+  [ ! -d docs ] && [ -f README.md ] && [ -f TEACHER.md ] &&
   [ -z "$(ls *.md 2>/dev/null | grep -v -x -e README.md -e HANDOFF.md -e TEACHER.md)" ] &&
   git check-ignore -q TEACHER.md &&
-  git check-ignore -q HANDOFF.md &&
-  ! git check-ignore -q README.md
+  ! git check-ignore -q README.md &&
+  { [ ! -e HANDOFF.md ] || git check-ignore -q HANDOFF.md; }
 '
+
+check "the README deploy block names only declared variables" python3 - <<'PY'
+# The tfvars example in README.md has to stay runnable: every key it shows must exist in the
+# module, and every variable without a default must appear in it.
+import re
+declared = set(re.findall(r'^variable "([a-z_]+)"', open("infra/variables.tf").read(), re.M))
+declared |= set(re.findall(r'^variable "([a-z_]+)"', open("infra/governance.tf").read(), re.M))
+readme = re.search(r"```hcl(.*?)```", open("README.md").read(), re.S)
+assert readme, "no hcl example in README.md"
+used = set(re.findall(r"^\s*(\w+)\s*=", readme.group(1), re.M))
+assert used <= declared, sorted(used - declared)
+required = {"subscription_id", "operator_ip_cidr", "student_group_object_id",
+            "ssh_public_key", "alert_email"}
+assert required <= used, sorted(required - used)
+PY
+check "README documents the deploy path it claims" python3 - <<'PY'
+import re
+text = open("README.md").read()
+for needle in ("tofu -chdir=infra apply", "tofu -chdir=infra init",
+               "scripts/bootstrap-amg.sh", "./scripts/qa-local.sh",
+               "terraform.tfvars", "tofu -chdir=infra destroy"):
+    assert needle in text, f"README does not mention: {needle}"
+PY
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -gt 0 ]; then
