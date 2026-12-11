@@ -20,8 +20,8 @@ resource "azurerm_monitor_action_group" "class" {
   }
 }
 
-# Platform metric, no agent, no guest extension: fires when a VM is stopped or
-# deallocated. Stopping just the API service is visible on the dashboard, not here.
+# VmAvailabilityMetric: platform metric, no agent or guest extension. Fires when a VM is
+# stopped or deallocated; a stopped API service does not trigger it.
 resource "azurerm_monitor_metric_alert" "vm_down" {
   name                = "${local.prefix}-vm-down"
   resource_group_name = azurerm_resource_group.azad.name
@@ -31,6 +31,11 @@ resource "azurerm_monitor_metric_alert" "vm_down" {
   frequency           = "PT1M"
   window_size         = "PT5M"
   tags                = local.tags
+
+  # azurerm 4.x requires both scope fields; without them the API returns
+  # "targetResourceRegion property is missing or invalid".
+  target_resource_type     = "Microsoft.Compute/virtualMachines"
+  target_resource_location = azurerm_resource_group.azad.location
 
   criteria {
     metric_namespace = "Microsoft.Compute/virtualMachines"
@@ -45,7 +50,7 @@ resource "azurerm_monitor_metric_alert" "vm_down" {
   }
 }
 
-# "Configure log settings in Azure Monitor": one diagnostic setting, one table.
+# One diagnostic setting on the load balancer, to the Log Analytics workspace.
 resource "azurerm_monitor_diagnostic_setting" "lb" {
   name                       = "to-law"
   target_resource_id         = azurerm_lb.azad.id

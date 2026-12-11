@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
-# Wires the shared Azure Managed Grafana instance to azad, and unwires it.
-#
-# Creates or updates exactly four objects inside grafana-team-strassow and deletes
-# only those four. It never touches the instance itself, its resource group, or any
-# object it did not create.
+# Creates or updates exactly four objects in grafana-team-strassow and removes only
+# those four: two data sources, one dashboard, one role assignment.
 #
 #   ./scripts/bootstrap-amg.sh apply           # after tofu apply
 #   ./scripts/bootstrap-amg.sh remove          # before/after tofu destroy
 #
-# Permissions required by the caller:
-#   * Grafana Admin on the instance        (to create data sources)
-#   * Owner or User Access Administrator   (to grant Grafana Viewer to the class)
-# Grafana Editor is not enough for data sources; Contributor is not enough for roles.
+# Roles needed by the caller:
+#   * Grafana Admin on the instance        (data sources)
+#   * Owner or User Access Administrator   (Grafana Viewer for the student group)
+# Grafana Editor cannot create data sources; Contributor cannot create role assignments.
 
 set -euo pipefail
 
@@ -59,9 +56,13 @@ say "endpoint: $ENDPOINT"
 say "caller:   $ME"
 
 have_role_at() {
-  local role="$1" scope="$2"
-  az role assignment list --scope "$scope" --assignee "$ME" --include-inherited \
-    --query "[?roleDefinitionName=='$role'] | length(@)" -o tsv | grep -qx '[1-9][0-9]*'
+  local role="$1" scope="$2" count
+  count=$(az role assignment list --scope "$scope" --assignee "$ME" --include-inherited \
+    --query "[?roleDefinitionName=='$role'] | length(@)" -o tsv)
+  # Reads the count into a variable rather than piping into `grep -qx`: with pipefail,
+  # grep exiting on its first match kills the producer with SIGPIPE and the pipeline
+  # reports failure.
+  [ "${count:-0}" -ge 1 ]
 }
 
 ds_exists() {
@@ -78,7 +79,7 @@ role_assignment_id() {
 }
 
 write_datasource() {
-  local name="$1" uid="$2" type="$3" definition="$4"
+  local name="$1" uid="$2" definition="$3"
   if ds_exists "$uid"; then
     az grafana data-source update -n "$INSTANCE" -g "$RG" --data-source "$uid" \
       --definition "$definition" -o none
@@ -121,8 +122,8 @@ print(json.dumps({
     "isDefault": False, "readOnly": False,
 }))' "$OBS_IP" "$password")
 
-  write_datasource "datenkrake-loki" "$DS_LOKI" loki "$loki_def"
-  write_datasource "datenkrake-prom" "$DS_PROM" prometheus "$prom_def"
+  write_datasource "datenkrake-loki" "$DS_LOKI" "$loki_def"
+  write_datasource "datenkrake-prom" "$DS_PROM" "$prom_def"
 
   az grafana dashboard create -n "$INSTANCE" -g "$RG" \
     --definition "$DASHBOARD_FILE" --overwrite true -o none

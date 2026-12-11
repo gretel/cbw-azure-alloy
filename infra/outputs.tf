@@ -7,7 +7,8 @@ output "lb_ip" {
 }
 
 output "obs_ip" {
-  value = azurerm_public_ip.obs.ip_address
+  value       = azurerm_public_ip.obs.ip_address
+  description = "The observability host's own public IP: SSH, Loki 3100 and Prometheus 9090."
 }
 
 output "amg_basic_auth_password" {

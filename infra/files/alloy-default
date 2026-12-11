@@ -1,0 +1,4 @@
+# Environment file for the alloy systemd unit (/usr/lib/alloy/alloy-wrapper).
+# CUSTOM_ARGS is appended to the alloy command line. The package default binds the
+# HTTP server to 127.0.0.1:12345; the obs host scrapes it over the private network.
+CUSTOM_ARGS="--server.http.listen-addr=0.0.0.0:12345"

@@ -1,6 +1,3 @@
-# Single source of truth for the one PyPI dependency.
-#
-# Flask, Werkzeug and prometheus_client come from the distro (apt), so they are
-# deliberately absent here: the venv is created with --system-site-packages.
-# Pinned because the class has to work twice.
+# PyPI dependencies for the app venv. flask, werkzeug and prometheus_client are not
+# listed: they come from apt and the venv is created with --system-site-packages.
 prometheus-flask-exporter==0.23.2

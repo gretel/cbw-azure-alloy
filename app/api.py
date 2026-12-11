@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
-"""datenkrake demo API (Flask).
+"""datenkrake API: Flask service that logs request fields without redaction.
 
-Deliberately naive: logs whatever it is given, in clear text, including the
-Cookie, Referer and User-Agent headers. That is the subject of azad. Alloy
-on the same host pseudonymises the values before Loki stores them.
+Every field it receives is written to a JSON log line in clear text, including the
+Cookie, Referer and User-Agent headers. The pseudonymisation happens downstream, in
+Alloy on the same host, before Loki stores the line.
 
 Tracing is W3C Trace Context (RFC 1.0):
-  * `traceparent` is read from the header, or from the query string, because a
-    link click cannot set headers. The query form is azad's crutch.
-  * A valid inbound `traceparent` is continued: same trace-id, new span-id,
-    parent = the caller's span-id. That is what survives the load balancer.
-  * An invalid one is ignored and a new trace starts, per RFC 1.0 section 3.2.
-    The line records `trace_ok: false`, so the class can see the restart
-    instead of being taught a 400 the standard does not define.
-  * The response carries our `traceparent`, and the logged `link` carries it
-    too, so clicking a row continues the same trace on the other backend.
+  * `traceparent` is read from the header, or from the query string because a link
+    click cannot set headers.
+  * A valid inbound `traceparent` is continued: same trace-id, new span-id, parent =
+    the caller's span-id.
+  * An invalid one is ignored and a new trace starts, per RFC 1.0 section 3.2. The
+    line records `trace_ok: false`; the request is still answered normally.
+  * The response carries the resulting `traceparent`, and so does the logged `link`, so
+    clicking a row continues the same trace on the other backend.
 
 Metrics come from prometheus_flask_exporter: `/metrics`, the `flask_*` request
-metrics, and one application counter declared with its decorator. Flask and
-prometheus_client are distro packages; only the exporter itself is installed
-from PyPI into /opt/datenkrake/venv.
+metrics, and one application counter. Flask and prometheus_client come from apt;
+only the exporter is installed from PyPI into /opt/datenkrake/venv.
 
 Routes
-    GET  /act        the closed-loop action, reached by clicking a logged link
-    POST /act        what students use
-    GET  /healthz    load balancer probe (excluded from the request metrics)
+    GET  /           landing page (index.html); excluded from the request metrics
+    GET  /act        appends one log line, returns the trace ids
+    POST /act        same, with a JSON body
+    GET  /rows       browser: polling view; other clients: last log lines, unredacted
+    GET  /site.css   shared stylesheet for / and /rows
+    GET  /healthz    load balancer probe; excluded from the request metrics
     GET  /metrics    Prometheus exposition, from the exporter
 """
 
@@ -36,8 +37,11 @@ import os
 import socket
 import threading
 import time
+from pathlib import Path
+from string import Template
 
 from flask import Flask, jsonify, redirect, request
+from markupsafe import escape
 from prometheus_client import Histogram
 from prometheus_flask_exporter import PrometheusMetrics
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -47,20 +51,24 @@ HOST_LABEL = socket.gethostname()
 BODY_LIMIT = 4096
 HEX = frozenset("0123456789abcdef")
 COUNTER = itertools.count(1)
+ROWS = 5
 LOG_LOCK = threading.Lock()
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = BODY_LIMIT
-# The JSON line is the record. Keep the console quiet so journald stays readable.
+# One log line per request, written with a single O_APPEND write.
+# werkzeug logging is set to WARNING above so the line is the only output.
 app.logger.setLevel(logging.WARNING)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
 metrics = PrometheusMetrics(app)
 metrics.info("datenkrake_info", "datenkrake demo API", version="2.0")
 
-# No label carries request content. A cookie label would put the plaintext
-# secret into Prometheus, which is exactly what the pipeline exists to prevent.
-LOG_WRITE = Histogram("datenkrake_log_write_seconds", "Time spent appending the log line")
+# No metric label carries request content: a cookie or email label would write the
+# plaintext value into the Prometheus exposition.
+LOG_WRITE = Histogram(
+    "datenkrake_log_write_seconds", "Time spent appending the log line"
+)
 
 
 def parse_traceparent(value):
@@ -112,11 +120,11 @@ def new_trace():
     parsed = parse_traceparent(raw)
     if parsed:
         trace_id, parent_span_id = parsed
-        # Absent header is a root span, not an invalid one.
+        # No header: root span.
         ok = True
     else:
-        # A root span records parent_span_id: null, never sixteen zeros.
-        # Sixteen zeros is Luhn-valid and stage.luhn would redact it as a card.
+        # parent_span_id is null for a root span, not sixteen zeros: stage.luhn would
+        # treat 0000000000000000 as a card number and redact the field.
         trace_id, parent_span_id = os.urandom(16).hex(), None
         ok = not raw
     return {
@@ -202,6 +210,71 @@ def reject(code, reason, trace, method, spans, started):
     return response
 
 
+# Served to both pages. Loaded next to this file, installed by cloud-init.
+APP_DIR = Path(__file__).parent
+SITE_CSS = (APP_DIR / "site.css").read_text("utf-8")
+# The rows view, plain HTML: no substitution, it polls /rows itself.
+ROWS_PAGE = (APP_DIR / "rows.html").read_text("utf-8")
+# A Template, not an f-string, so the JSON braces in index.html stay literal; $base and
+# $host are the only placeholders, and both are escaped at the call site.
+INDEX_PAGE = Template((APP_DIR / "index.html").read_text("utf-8"))
+
+
+@app.get("/site.css")
+@metrics.do_not_track()
+def site_css():
+    return SITE_CSS, 200, {
+        "Content-Type": "text/css; charset=utf-8",
+        "Cache-Control": "max-age=300",
+    }
+
+
+@app.get("/")
+@metrics.do_not_track()
+def index():
+    # Excluded from the request metrics for the same reason as /healthz: the counters
+    # describe /act traffic only.
+    return INDEX_PAGE.substitute(
+        base=escape(request.host_url.rstrip("/")), host=escape(HOST_LABEL)
+    ), 200, {"Content-Type": "text/html; charset=utf-8"}
+
+
+def rows_text():
+    """Last ROWS lines of this host's log file, verbatim, with no filtering."""
+    try:
+        with open(LOG_PATH, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - 32768))
+            tail = handle.read().decode("utf-8", "replace")
+    except FileNotFoundError:
+        return f"no log file yet on {HOST_LABEL}: {LOG_PATH}\n"
+    lines = [line for line in tail.splitlines() if line.strip()][-ROWS:]
+    if not lines:
+        return f"no lines yet on {HOST_LABEL}: send a request to /act first\n"
+    return (
+        f"{HOST_LABEL}: last {len(lines)} line(s) of {LOG_PATH}, unredacted\n\n"
+        + "\n".join(lines)
+        + "\n"
+    )
+
+
+@app.get("/rows")
+@metrics.do_not_track()
+def rows():
+    # A browser (Accept: text/html) gets the polling view, which re-fetches this URL as
+    # text/plain; every other client gets the lines. do_not_track(), like /healthz: the
+    # counters only move for /act.
+    if "text/html" in (request.headers.get("Accept") or ""):
+        return ROWS_PAGE, 200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+        }
+    return rows_text(), 200, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+    }
+
+
 @app.get("/healthz")
 @metrics.do_not_track()
 def healthz():
@@ -221,8 +294,7 @@ def act():
 
 
 def _act_get():
-    # First visit: hand the browser a cookie so the next request carries one it
-    # was given, then redirect to the same id and the same trace.
+    # First visit: set a session cookie, then redirect to the same query string.
     if "datenkrake_sess=" not in (request.headers.get("Cookie") or ""):
         trace = new_trace()
         response = redirect(f"/act?{request.query_string.decode() or 'id=start'}")
@@ -270,7 +342,9 @@ def _act_post():
         except json.JSONDecodeError:
             return reject(400, "body is not JSON", trace, "POST", spans, started)
         if not isinstance(payload, dict):
-            return reject(400, "body must be a JSON object", trace, "POST", spans, started)
+            return reject(
+                400, "body must be a JSON object", trace, "POST", spans, started
+            )
 
     id_out, outbound = log_record(
         trace,

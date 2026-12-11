@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs at the end of cloud-init. Any FAIL line means azad will not demo.
+# Checks an application host after first boot. Any FAIL line exits non-zero, which
+# makes cloud-init report the boot as failed.
 set -u
 fail=0
 
@@ -18,20 +19,28 @@ curl -fsS http://127.0.0.1:9100/metrics >/dev/null || note "node_exporter not on
 [ -x /opt/datenkrake/venv/bin/python ] || note "venv missing"
 /opt/datenkrake/venv/bin/python -c 'import flask, prometheus_flask_exporter' \
   || note "flask or prometheus_flask_exporter not importable"
-/opt/datenkrake/venv/bin/pip freeze 2>/dev/null | grep -qx 'prometheus-flask-exporter==0.23.2' \
+
+# importlib.metadata, not `pip freeze | grep`: pip prints the normalized name
+# (prometheus_flask_exporter), so a grep for prometheus-flask-exporter never matches.
+/opt/datenkrake/venv/bin/python -c 'import importlib.metadata as m, sys
+sys.exit(0 if m.version("prometheus-flask-exporter") == "0.23.2" else 1)' \
   || note "prometheus-flask-exporter not at the pinned 0.23.2"
+
+[ -f /etc/alloy/config.alloy ] || note "/etc/alloy/config.alloy missing"
+grep -q 'datenkrake_sess=' /etc/alloy/config.alloy || note "alloy config has no cookie stage"
+
+# One tracked request before the metric assertions: /healthz is do_not_track()-ed, so
+# flask_http_request_total and datenkrake_actions_total do not exist yet at first boot.
+curl -fsS -X POST http://127.0.0.1:8080/act -H 'Content-Type: application/json' \
+  -H 'traceparent: 00-11111111111111111111111111111111-2222222222222222-01' \
+  -d '{"note":"boot self-test"}' >/dev/null || note "self-test POST failed"
+
 curl -fsS http://127.0.0.1:8080/metrics | grep -q '^flask_http_request_total' \
   || note "exporter default metrics missing"
 curl -fsS http://127.0.0.1:8080/metrics | grep -q '^datenkrake_actions_total' \
   || note "application counter missing"
 
-[ -f /etc/alloy/config.alloy ] || note "/etc/alloy/config.alloy missing"
-grep -q 'datenkrake_sess=' /etc/alloy/config.alloy || note "alloy config has no cookie stage"
-
-# Tracing: one request must produce a line carrying a W3C trace id.
-curl -fsS -X POST http://127.0.0.1:8080/act -H 'Content-Type: application/json' \
-  -H 'traceparent: 00-11111111111111111111111111111111-2222222222222222-01' \
-  -d '{"note":"boot self-test"}' >/dev/null || note "self-test POST failed"
+# The request above must produce one log line carrying the W3C trace id it was given.
 grep -q '"trace_id":"11111111111111111111111111111111"' /var/log/datenkrake/api.jsonl \
   || note "trace id did not reach the log line"
 grep -q '"trace_ok":true' /var/log/datenkrake/api.jsonl || note "trace_ok not recorded"

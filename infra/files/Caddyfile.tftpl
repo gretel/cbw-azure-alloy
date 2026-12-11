@@ -1,5 +1,5 @@
-# Caddy is the only public listener on obs. Loki and Prometheus bind to
-# 127.0.0.1 / the private address and are never reachable without credentials.
+# Public listener on obs. loki (127.0.0.1:3101) and prometheus (127.0.0.1:9091) are
+# loopback-only and reached through these two basic_auth reverse proxies.
 :3100 {
 	basic_auth {
 		amg ${caddy_bcrypt_hash}

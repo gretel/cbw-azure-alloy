@@ -9,9 +9,13 @@ variable "operator_ip_cidr" {
 }
 
 variable "amg_outbound_cidrs" {
-  type        = list(string)
-  default     = ["*"]
-  description = "'*' until deterministic outbound IP is enabled on the shared instance, otherwise the AMG egress ranges."
+  type        = string
+  default     = "*"
+  description = "'*' until deterministic outbound IP is enabled on the shared instance, otherwise the AMG egress range as one CIDR."
+
+  # A string, not a list: the value is inlined into an NSG rule, and Azure rejects '*'
+  # and service tags in the plural source_address_prefixes of an inline rule (see
+  # network.tf). Widen to a supernet rather than adding entries.
 }
 
 variable "student_group_object_id" {

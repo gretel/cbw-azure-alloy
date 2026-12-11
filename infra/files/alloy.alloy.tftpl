@@ -1,15 +1,22 @@
-loki.source.file "app" {
-  targets = [{
-    __path__ = "/var/log/datenkrake/api.jsonl"
-    job      = "datenkrake-api"
-    host     = "${host}"
+// local.file_match instead of a static path list: loki.source.file resolves targets once
+// at start-up and skips a target that does not exist yet, while local.file_match
+// re-evaluates the glob.
+local.file_match "app" {
+  path_targets = [{
+    __path__ = "/var/log/datenkrake/*.jsonl",
+    job      = "datenkrake-api",
+    host     = "${host}",
   }]
+}
+
+loki.source.file "app" {
+  targets    = local.file_match.app.targets
   forward_to = [loki.process.redact.receiver]
 }
 
 loki.process "redact" {
-  // Named value first: the cookie carries a name prefix, a JWT does not.
-  // Reversing these two stages swallows the cookie into the JWT marker.
+  // The cookie stage runs first: the cookie value has a name prefix, the JWT does not,
+  // so the JWT pattern would match the cookie first and leave the name in place.
   stage.replace {
     expression = `datenkrake_sess=([A-Za-z0-9._-]{16,})`
     replace    = `<cookie:{{ .Value | Hash "${hash_salt}" }}>`
@@ -22,11 +29,10 @@ loki.process "redact" {
     expression = `([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})`
     replace    = `<email:{{ .Value | Hash "${hash_salt}" }}>`
   }
-  // Checksum beats a digit-count guess. Delimiter is "-" only: a space would
-  // let the number swallow the next field and defeat its own checksum. Note what
-  // this stage cannot tell apart: any all-digit run of 13+ passing the checksum is
-  // treated as a card, which is why the API writes parent_span_id: null for a root
-  // span instead of sixteen zeros (sixteen zeros is Luhn-valid).
+  // stage.luhn validates the checksum rather than counting digits. delimiters is "-"
+  // only: including a space would let a card number absorb the next field and fail its
+  // own checksum. Any 13+ digit run passing Luhn is treated as a card, which is why the
+  // API writes parent_span_id: null for a root span instead of sixteen zeros.
   stage.luhn {
     delimiters  = "-"
     min_length  = 13

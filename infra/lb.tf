@@ -11,6 +11,8 @@ resource "azurerm_lb" "azad" {
   }
 }
 
+# Backend pool: the two app hosts. The obs host has a public IP of its own and no
+# association with this load balancer.
 resource "azurerm_lb_backend_address_pool" "app" {
   name            = "app-pool"
   loadbalancer_id = azurerm_lb.azad.id
@@ -24,6 +26,8 @@ resource "azurerm_network_interface_backend_address_pool_association" "app" {
   backend_address_pool_id = azurerm_lb_backend_address_pool.app.id
 }
 
+# HTTP probe on /healthz, port 8080. A TCP probe would report a process that accepts
+# connections without answering as healthy.
 resource "azurerm_lb_probe" "api" {
   name                = "http-healthz"
   loadbalancer_id     = azurerm_lb.azad.id
@@ -45,10 +49,12 @@ resource "azurerm_lb_rule" "http" {
   probe_id                       = azurerm_lb_probe.api.id
   load_distribution              = "Default"
   idle_timeout_in_minutes        = 4
+  disable_outbound_snat          = true
 }
 
-# Required, not stylistic: default outbound access was retired 30 Sept 2025 and
-# the app VMs need apt at first boot.
+# Outbound rule for the app hosts: default outbound access was retired 2025-09-30 and
+# the app hosts fetch apt packages at first boot. The obs host has a public IP and
+# needs no rule.
 resource "azurerm_lb_outbound_rule" "app" {
   name                     = "outbound"
   loadbalancer_id          = azurerm_lb.azad.id

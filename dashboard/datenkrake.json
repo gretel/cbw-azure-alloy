@@ -1,6 +1,6 @@
 {
   "uid": "datenkrake-azad",
-  "title": "azad — datenkrake (Azure observability)",
+  "title": "datenkrake",
   "tags": ["datenkrake", "az104"],
   "timezone": "browser",
   "schemaVersion": 39,
@@ -14,7 +14,7 @@
     {
       "id": 1,
       "type": "logs",
-      "title": "1 · Rows as stored — click the link in a row to extend the chain",
+      "title": "Log lines",
       "gridPos": { "h": 12, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "loki", "uid": "datenkrake-loki" },
       "options": {
@@ -35,7 +35,7 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "2 · Rows per backend per minute — the load balancer distributing",
+      "title": "Rows per backend per minute",
       "gridPos": { "h": 12, "w": 12, "x": 12, "y": 0 },
       "datasource": { "type": "loki", "uid": "datenkrake-loki" },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
@@ -52,7 +52,7 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "3 · Redactions by class",
+      "title": "Redactions by class",
       "gridPos": { "h": 10, "w": 12, "x": 0, "y": 12 },
       "datasource": { "type": "loki", "uid": "datenkrake-loki" },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
@@ -90,7 +90,7 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "4 · Actions by backend (Prometheus, scraped from the API)",
+      "title": "Actions per backend",
       "gridPos": { "h": 10, "w": 12, "x": 12, "y": 12 },
       "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
@@ -106,7 +106,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "5 · OS CPU and memory by host (node_exporter on all three VMs)",
+      "title": "CPU and memory by host",
       "gridPos": { "h": 10, "w": 12, "x": 0, "y": 22 },
       "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
       "fieldConfig": {
@@ -131,7 +131,7 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "6 · Backend liveness (LB health probe)",
+      "title": "Backend health",
       "gridPos": { "h": 10, "w": 12, "x": 12, "y": 22 },
       "datasource": { "type": "prometheus", "uid": "datenkrake-prom" },
       "options": {
@@ -164,7 +164,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "7 · Request duration p95 by backend (dur_us from the log line)",
+      "title": "Request duration p95 by backend",
       "gridPos": { "h": 10, "w": 24, "x": 0, "y": 32 },
       "datasource": { "type": "loki", "uid": "datenkrake-loki" },
       "fieldConfig": { "defaults": { "unit": "µs" }, "overrides": [] },

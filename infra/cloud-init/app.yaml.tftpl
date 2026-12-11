@@ -1,10 +1,9 @@
 #cloud-config
-# datenkrake-app1 / datenkrake-app2: the demo API, Alloy redaction, node_exporter.
+# datenkrake-app1 / datenkrake-app2: flask API (distro package), alloy, node_exporter.
 package_update: true
 package_upgrade: false
 timezone: Europe/Berlin
-# Declared, not assumed: the minimal cloud image does not ship gpg, and the
-# apt-repo steps below run before anything else is installed.
+# Installed before apt runs (runcmd), so the gpg key steps can fetch the repo keys.
 packages:
   - curl
   - gnupg
@@ -15,6 +14,18 @@ write_files:
     permissions: '0644'
     encoding: b64
     content: ${api_b64}
+  - path: /opt/datenkrake-seed/index.html
+    permissions: '0644'
+    encoding: b64
+    content: ${index_b64}
+  - path: /opt/datenkrake-seed/rows.html
+    permissions: '0644'
+    encoding: b64
+    content: ${rows_b64}
+  - path: /opt/datenkrake-seed/site.css
+    permissions: '0644'
+    encoding: b64
+    content: ${css_b64}
   - path: /opt/datenkrake-seed/pip-requirements.txt
     permissions: '0644'
     encoding: b64
@@ -23,6 +34,10 @@ write_files:
     permissions: '0644'
     encoding: b64
     content: ${alloy_b64}
+  - path: /opt/datenkrake-seed/alloy-default
+    permissions: '0644'
+    encoding: b64
+    content: ${alloy_default_b64}
   - path: /opt/datenkrake-seed/datenkrake-api.service
     permissions: '0644'
     encoding: b64
@@ -43,8 +58,8 @@ runcmd:
       python3 python3-venv python3-flask python3-prometheus-client \
       ca-certificates curl
 
-    # Flask and prometheus_client come from the distro; only the exporter is a
-    # PyPI wheel. --system-site-packages keeps the two layers apart.
+    # flask and prometheus_client come from apt; prometheus-flask-exporter is the only
+    # PyPI package. --system-site-packages keeps pip's files separate from dpkg's.
     python3 -m venv --system-site-packages /opt/datenkrake/venv
     /opt/datenkrake/venv/bin/pip install --no-cache-dir --disable-pip-version-check \
       -r /opt/datenkrake-seed/pip-requirements.txt
@@ -52,7 +67,20 @@ runcmd:
 
     install -d -m 0755 /opt/datenkrake
     install -m 0755 -o datenkrake -g datenkrake /opt/datenkrake-seed/api.py /opt/datenkrake/api.py
+    # api.py reads index.html, rows.html and site.css from its own directory at import.
+    install -m 0644 -o datenkrake -g datenkrake /opt/datenkrake-seed/index.html /opt/datenkrake/index.html
+    install -m 0644 -o datenkrake -g datenkrake /opt/datenkrake-seed/rows.html /opt/datenkrake/rows.html
+    install -m 0644 -o datenkrake -g datenkrake /opt/datenkrake-seed/site.css /opt/datenkrake/site.css
     install -m 0644 /opt/datenkrake-seed/config.alloy /etc/alloy/config.alloy
+    # alloy restart below follows this file creation, so the tail source resolves on
+    # first start; local.file_match also tolerates the file being absent.
+    install -d -m 0755 -o datenkrake -g datenkrake /var/log/datenkrake
+    : >/var/log/datenkrake/api.jsonl
+    chown datenkrake:datenkrake /var/log/datenkrake/api.jsonl
+    chmod 0644 /var/log/datenkrake/api.jsonl
+    # alloy's metrics server defaults to 127.0.0.1:12345, which is unreachable from the
+    # obs subnet; the app NSG allows 12345, so bind it to all interfaces.
+    install -m 0644 /opt/datenkrake-seed/alloy-default /etc/default/alloy
     install -m 0644 /opt/datenkrake-seed/datenkrake-api.service /etc/systemd/system/datenkrake-api.service
 
     systemctl daemon-reload

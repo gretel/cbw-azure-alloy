@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>datenkrake</title>
+<link rel="stylesheet" href="/site.css">
+
+<h1>datenkrake</h1>
+
+<pre><code>curl -sS $base/act -H 'Content-Type: application/json' \
+  -d '{"note":"hi","email":"anna@example.com","card":"4242-4242-4242-4242"}'</code></pre>
+
+<h2>Endpoints</h2>
+
+<ul>
+  <li><a href="/act"><code>GET /act</code></a>, <code>POST /act</code></li>
+  <li><a href="/rows"><code>GET /rows</code></a></li>
+  <li><a href="/healthz"><code>GET /healthz</code></a></li>
+  <li><a href="/metrics"><code>GET /metrics</code></a></li>
+</ul>
+
+<h2>Documentation</h2>
+
+<ul>
+  <li><a href="https://www.w3.org/TR/trace-context/">W3C Trace Context</a></li>
+  <li>
+    <a href="https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/">Grafana
+    Alloy: loki.process</a>
+  </li>
+  <li><a href="https://grafana.com/docs/loki/latest/">Grafana Loki</a></li>
+  <li>
+    <a href="https://prometheus.io/docs/instrumenting/exposition_formats/">Prometheus exposition
+    formats</a>
+  </li>
+</ul>

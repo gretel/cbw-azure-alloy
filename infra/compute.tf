@@ -40,10 +40,12 @@ resource "azurerm_network_interface" "app" {
 }
 
 resource "azurerm_linux_virtual_machine" "obs" {
-  name                            = "${local.prefix}-obs"
-  location                        = azurerm_resource_group.azad.location
-  resource_group_name             = azurerm_resource_group.azad.name
-  size                            = "Standard_B2pls_v2"
+  name                = "${local.prefix}-obs"
+  location            = azurerm_resource_group.azad.location
+  resource_group_name = azurerm_resource_group.azad.name
+  # Standard_D1ps_v7: 1 vCPU / 4 GiB. Total Regional Cores for this subscription is 4
+  # (Free Trial), so three 1-vCPU VMs (3 cores) fit and three 2-vCPU VMs (6) do not.
+  size                            = "Standard_D1ps_v7"
   admin_username                  = "datenkrake"
   disable_password_authentication = true
   network_interface_ids           = [azurerm_network_interface.obs.id]
@@ -82,10 +84,12 @@ resource "azurerm_linux_virtual_machine" "obs" {
 resource "azurerm_linux_virtual_machine" "app" {
   for_each = local.app_ips
 
-  name                            = each.key
-  location                        = azurerm_resource_group.azad.location
-  resource_group_name             = azurerm_resource_group.azad.name
-  size                            = "Standard_B2pts_v2"
+  name                = each.key
+  location            = azurerm_resource_group.azad.location
+  resource_group_name = azurerm_resource_group.azad.name
+  # Standard_D1pls_v7: 1 vCPU / 2 GiB. Two vCPUs per app host would total 6 cores against
+  # the same 4-core regional cap.
+  size                            = "Standard_D1pls_v7"
   admin_username                  = "datenkrake"
   disable_password_authentication = true
   network_interface_ids           = [azurerm_network_interface.app[each.key].id]
@@ -112,6 +116,9 @@ resource "azurerm_linux_virtual_machine" "app" {
   custom_data = base64encode(templatefile("${path.module}/cloud-init/app.yaml.tftpl", {
     host             = each.key
     api_b64          = base64encode(file("${path.module}/../app/api.py"))
+    index_b64        = base64encode(file("${path.module}/../app/index.html"))
+    rows_b64         = base64encode(file("${path.module}/../app/rows.html"))
+    css_b64          = base64encode(file("${path.module}/../app/site.css"))
     requirements_b64 = base64encode(file("${path.module}/../app/requirements.txt"))
     unit_b64         = base64encode(file("${path.module}/files/datenkrake-api.service"))
     assert_b64       = base64encode(file("${path.module}/files/app-assert.sh"))
@@ -120,5 +127,6 @@ resource "azurerm_linux_virtual_machine" "app" {
       obs_ip    = local.obs_ip
       hash_salt = random_password.hash_salt.result
     }))
+    alloy_default_b64 = base64encode(file("${path.module}/files/alloy-default"))
   }))
 }

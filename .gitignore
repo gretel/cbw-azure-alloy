@@ -13,5 +13,9 @@ __pycache__/
 tmp/
 *.log
 
+# Instructor notes: kept in the working tree, deliberately never staged
+TEACHER.md
+HANDOFF.md
+
 # macOS
 .DS_Store

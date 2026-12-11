@@ -1,6 +1,12 @@
 locals {
-  prefix   = "datenkrake"
-  location = "germanywestcentral"
+  prefix = "datenkrake"
+  # Region selection, checked 2026-12-10 with az vm list-skus, az vm list-usage and
+  # deploys:
+  #  - germanywestcentral: NotAvailableForSubscription for every general-purpose size,
+  #    x64 and Arm64.
+  #  - uksouth: B2pls_v2, D1ps_v7 and D1pls_v7 fail at deploy with SkuNotAvailable.
+  #  - swedencentral: deploys, with a quota of 4 Total Regional Cores.
+  location = "swedencentral"
   tags = {
     project   = "datenkrake"
     owner     = "team-strassow"
@@ -57,8 +63,14 @@ resource "azurerm_network_security_group" "obs" {
     destination_address_prefix = "*"
   }
 
-  # Grafana reads Loki and Prometheus through Caddy. Open until the shared
-  # instance has a deterministic outbound IP (see README).
+  # No lb-probe rule: the load balancer has no rule that targets obs.
+
+  # Grafana reaches loki and prometheus through caddy. The source is open because the
+  # shared instance has no fixed outbound IP.
+  #
+  # source_address_prefix, singular: Azure accepts '*' and service tags there, but
+  # rejects both in the plural source_address_prefixes when the rules are inline in the
+  # NSG as they are here (SecurityRuleParameterContainsUnsupportedValue, 400).
   security_rule {
     name                       = "amg-loki"
     priority                   = 200
@@ -67,7 +79,7 @@ resource "azurerm_network_security_group" "obs" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "3100"
-    source_address_prefixes    = var.amg_outbound_cidrs
+    source_address_prefix      = var.amg_outbound_cidrs
     destination_address_prefix = "*"
   }
 
@@ -79,12 +91,12 @@ resource "azurerm_network_security_group" "obs" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "9090"
-    source_address_prefixes    = var.amg_outbound_cidrs
+    source_address_prefix      = var.amg_outbound_cidrs
     destination_address_prefix = "*"
   }
 
-  # Alloy on the two app hosts pushes to Loki's internal port. Without this the
-  # pipeline is silent and the demo has no data.
+  # alloy on both app hosts pushes to loki on 3101 over the VNet. Without this rule
+  # loki receives nothing.
   security_rule {
     name                       = "loki-push-from-apps"
     priority                   = 300
@@ -104,7 +116,22 @@ resource "azurerm_network_security_group" "app" {
   resource_group_name = azurerm_resource_group.azad.name
   tags                = local.tags
 
-  # Health probes arrive from the Azure platform address, not from our subnet.
+  # The load balancer preserves the client address, so port-80 traffic arrives with the
+  # caller's public IP and does not match the platform probe rule below. Without this
+  # rule those requests are dropped while the probe keeps passing.
+  security_rule {
+    name                       = "http-from-internet"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "8080"
+    source_address_prefix      = "Internet"
+    destination_address_prefix = "*"
+  }
+
+  # Health probes originate from the Azure platform address, not from the app subnet.
   security_rule {
     name                       = "lb-probe"
     priority                   = 100
@@ -185,6 +212,8 @@ resource "azurerm_public_ip" "lb" {
   tags                = local.tags
 }
 
+# obs has a dedicated public IP. Sharing the load balancer address would require an SSH
+# rule on the balancer, a TCP probe on port 22 and pool membership for outbound SNAT.
 resource "azurerm_public_ip" "obs" {
   name                = "${local.prefix}-pip-obs"
   location            = azurerm_resource_group.azad.location

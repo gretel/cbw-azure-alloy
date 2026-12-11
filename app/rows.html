@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rows — datenkrake</title>
+<link rel="stylesheet" href="/site.css">
+
+<h1>Log lines</h1>
+
+<p class="note">
+  The last 5 lines of <code>/var/log/datenkrake/api.jsonl</code> on this host, unredacted.
+  Updated every 2 s in place; the page is not reloaded. Requests alternate between
+  <code>datenkrake-app1</code> and <code>datenkrake-app2</code>, so the host in the first line can
+  change between updates. Last fetch: <span id="stamp">…</span>.
+</p>
+
+<pre id="rows">loading…</pre>
+
+<p class="note">
+  The same data as plain text: <a href="/rows" data-raw>this URL without the browser</a>
+  (<code>curl</code> gets <code>text/plain</code>). <a href="/">Back to the walkthrough</a>.
+</p>
+
+<script>
+  const pre = document.getElementById("rows");
+  const stamp = document.getElementById("stamp");
+
+  async function tick() {
+    try {
+      const response = await fetch("/rows", {
+        headers: { Accept: "text/plain" },
+        cache: "no-store",
+      });
+      pre.textContent = await response.text();
+      stamp.textContent = new Date().toLocaleTimeString();
+    } catch (error) {
+      pre.textContent = "fetch failed: " + error;
+    }
+  }
+
+  tick();
+  setInterval(tick, 2000);
+</script>

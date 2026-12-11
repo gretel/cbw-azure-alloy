@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs at the end of cloud-init. Any FAIL line means azad will not demo.
+# Checks the observability host after first boot. Any FAIL line exits non-zero, which
+# makes cloud-init report the boot as failed.
 set -u
 fail=0
 
@@ -9,7 +10,16 @@ systemctl is-active --quiet loki || note "loki.service not active"
 systemctl is-active --quiet prometheus || note "prometheus.service not active"
 systemctl is-active --quiet caddy || note "caddy.service not active"
 
-curl -fsS http://127.0.0.1:3101/ready | grep -q ready || note "loki /ready did not answer"
+# loki answers "Ingester not ready" and exits non-zero for roughly its first 15 seconds.
+ready=0
+for _ in $(seq 1 20); do
+  if curl -fsS http://127.0.0.1:3101/ready 2>/dev/null | grep -q ready; then
+    ready=1
+    break
+  fi
+  sleep 3
+done
+[ "$ready" -eq 1 ] || note "loki /ready did not answer"
 
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/ready || true)
 [ "$code" = "401" ] || note "caddy on :3100 returned $code, expected 401 without credentials"
